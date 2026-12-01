@@ -613,14 +613,19 @@ var UI = {
         if (sans.length) bestLine = '引擎主线：' + sans.join(' ');
       } catch (e) {}
     }
+    // v1.1.4：winA/winB 为行棋方视角；此处展示“白方胜率”，须换算回白方视角
+    var winWhite = null;
+    if (m.winB !== null && m.winA !== null && review.nodes && review.nodes[idx - 1]) {
+      winWhite = review.nodes[idx - 1].turn === 'w' ? m.winA : 100 - m.winA;
+    }
     container.innerHTML =
       '<div class="comment"><div class="c-head">' + this.badgeHtml(m.cls) +
       '<span class="c-label" style="color:' + info.color + '">' + info.label + '</span>' +
       '<span class="c-eval">' + (m.evalAfter || '') + '</span></div>' +
       '<div class="c-text">' + esc(m.comment) + '</div>' +
       (bestLine ? '<div class="c-pv">' + esc(bestLine) + '</div>' : '') +
-      (m.winB !== null && m.winA !== null && m.cls !== 'book' && m.cls !== 'forced' ?
-        '<div class="c-pct"><span>白方胜率</span><div class="pct-track"><div class="pct-fill" style="width:' + m.winA + '%"></div></div><span>' + Math.round(m.winA) + '%</span></div>' : '') +
+      (winWhite !== null && m.cls !== 'book' && m.cls !== 'forced' ?
+        '<div class="c-pct"><span>白方胜率</span><div class="pct-track"><div class="pct-fill" style="width:' + winWhite + '%"></div></div><span>' + Math.round(winWhite) + '%</span></div>' : '') +
       '</div>';
   },
 

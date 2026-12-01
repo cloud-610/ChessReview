@@ -36,6 +36,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -71,12 +72,28 @@ public class MainActivity extends Activity implements Downloader.Callback {
     private BroadcastReceiver updateReceiver = null;
     private boolean updateReceiverRegistered = false;
 
+    // v1.1.4：内置离线开局库（assets/openings/*.tsv 读入内存，开局匹配 0 网络延迟）
+    private static final class Opening {
+        final String[] sans;
+        final String label;
+        Opening(String[] sans, String label) { this.sans = sans; this.label = label; }
+    }
+    private final Object openingsLock = new Object();
+    private boolean openingsLoaded = false;
+    private HashMap<String, ArrayList<Opening>> openingsByFirst = new HashMap<>();
+    private String openingsPrefix = "";
+    private ArrayList<Opening> openingsCands = new ArrayList<>();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("chessreview", MODE_PRIVATE);
         modelsDir = new File(getFilesDir(), "models");
         ensureModelsFromAssets();
+        // v1.1.4：后台预热离线开局库（5 个 TSV 约 400KB，首查前完成加载）
+        new Thread(new Runnable() {
+            @Override public void run() { loadOpenings(); }
+        }, "openings-loader").start();
         downloader.setCallback(this);
         setupWebView();
         handleSendIntent(getIntent());
@@ -392,6 +409,94 @@ public class MainActivity extends Activity implements Downloader.Callback {
         if (name.isEmpty()) return null;
         File f = new File(modelsDir, name);
         return f.exists() ? f.getAbsolutePath() : null;
+    }
+
+    // ------------------------------------------------------------------
+    // 内置离线开局库（v1.1.4）
+
+    private void loadOpenings() {
+        synchronized (openingsLock) {
+            if (openingsLoaded) return;
+            HashMap<String, ArrayList<Opening>> byFirst = new HashMap<>();
+            int count = 0;
+            String[] files = {"a.tsv", "b.tsv", "c.tsv", "d.tsv", "e.tsv"};
+            for (String fn : files) {
+                java.io.BufferedReader r = null;
+                try {
+                    r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                            getAssets().open("openings/" + fn), java.nio.charset.StandardCharsets.UTF_8));
+                    boolean header = true;
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (header) { header = false; continue; } // 表头行：eco\tname\tpgn
+                        int i1 = line.indexOf('\t');
+                        if (i1 <= 0) continue;
+                        int i2 = line.indexOf('\t', i1 + 1);
+                        if (i2 < 0) continue;
+                        String eco = line.substring(0, i1).trim();
+                        String name = line.substring(i1 + 1, i2).trim();
+                        String s = line.substring(i2 + 1).replaceAll("\\d+\\.+", " ").trim();
+                        if (eco.isEmpty() || name.isEmpty() || s.isEmpty()) continue;
+                        String[] sans = s.split("\\s+");
+                        ArrayList<Opening> bucket = byFirst.get(sans[0]);
+                        if (bucket == null) { bucket = new ArrayList<>(); byFirst.put(sans[0], bucket); }
+                        bucket.add(new Opening(sans, eco + " " + name));
+                        count++;
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "load openings " + fn + ": " + t);
+                } finally {
+                    if (r != null) try { r.close(); } catch (Throwable ignored) {}
+                }
+            }
+            openingsByFirst = byFirst;
+            openingsLoaded = true;
+            Log.i(TAG, "离线开局库加载完成: " + count + " 条");
+        }
+    }
+
+    /** 离线开局匹配：prefix = 空格连接的 SAN 序列；返回 {"hit":bool,"name":str} */
+    private String lookupOpening(String prefix) {
+        synchronized (openingsLock) {
+            if (!openingsLoaded) loadOpenings();
+            String p = prefix == null ? "" : prefix.trim();
+            if (p.isEmpty()) return "{\"hit\":false}";
+            String[] toks = p.split("\\s+");
+            int n = toks.length;
+            // 增量过滤：前缀递增时复用上次候选；跳变/首次查询时按首着重建
+            ArrayList<Opening> cands;
+            if (!openingsCands.isEmpty() && p.length() > openingsPrefix.length()
+                    && openingsPrefix.length() > 0 && p.startsWith(openingsPrefix + " ")) {
+                cands = openingsCands;
+            } else {
+                cands = openingsByFirst.get(toks[0]);
+            }
+            if (cands == null || cands.isEmpty()) {
+                openingsCands = new ArrayList<>();
+                openingsPrefix = p;
+                return "{\"hit\":false}";
+            }
+            ArrayList<Opening> next = new ArrayList<>();
+            for (Opening o : cands) {
+                if (o.sans.length < n) continue;
+                boolean ok = true;
+                for (int i = 0; i < n; i++) {
+                    if (!o.sans[i].equals(toks[i])) { ok = false; break; }
+                }
+                if (ok) next.add(o);
+            }
+            openingsCands = next;
+            openingsPrefix = p;
+            if (next.isEmpty()) return "{\"hit\":false}";
+            // 命名：与已走着法完全一致的变例优先，否则取最短（最通用）开局名
+            Opening exact = null, shortest = null;
+            for (Opening o : next) {
+                if (o.sans.length == n) { if (exact == null) exact = o; }
+                else if (shortest == null || o.sans.length < shortest.sans.length) shortest = o;
+            }
+            Opening best = exact != null ? exact : shortest;
+            return "{\"hit\":true,\"name\":" + quote(best.label) + "}";
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1105,5 +1210,8 @@ public class MainActivity extends Activity implements Downloader.Callback {
                 toast("无法保存文件");
             }
         }
+
+        @JavascriptInterface
+        public String openingLookup(String prefix) { return lookupOpening(prefix); }
     }
 }

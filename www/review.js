@@ -127,11 +127,21 @@ var REVIEW = {};
 
     // 被强迫：唯一合法着法（只能这么走，其他走法都不合法）
     var forced = legalCount === 1;
-    // 谱着：在线开局库优先（有数据时以其为准），离线/无数据时本地库兜底
+    // 谱着（v1.1.4）：内置离线开局库优先（App 内 TSV 全量内存匹配，0 延迟）；
+    // 未命中时在线开局库（有数据时以其为准），再回退本地小库
     var bookName;
+    var sansPrefix = (sans && sans.length > moveIdx) ? sans.slice(0, moveIdx + 1).join(' ') : '';
+    var offlineName = null;
+    if (sansPrefix && window.Android && window.Android.openingLookup) {
+      try {
+        var rOff = JSON.parse(window.Android.openingLookup(sansPrefix));
+        if (rOff && rOff.hit) offlineName = rOff.name || null;
+      } catch (e) { /* 离线库异常不影响其他分类 */ }
+    }
     var onlineName = (typeof BookOnline !== 'undefined' && before.bookOnline)
       ? BookOnline.lookup(before.bookOnline, playedUci) : null;
-    if (onlineName) bookName = onlineName;
+    if (offlineName) bookName = offlineName;
+    else if (onlineName) bookName = onlineName;
     else if (onlineName === '') bookName = null; // 在线库确认非谱着，不再回退本地
     else bookName = bookLookup(uciSeqPrefix) || null;
     // 失误（漏杀，v1.1.2）：曾有 forced mate 却没走出 → 失误（无论走后是否仍大优）；
