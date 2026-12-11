@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements Downloader.Callback {
     private static final int REQ_PGN_OPEN = 1001;
     private static final int REQ_PGN_SAVE = 1002;
     private static final int REQ_ENGINE_OPEN = 1003;
+    private static final int REQ_PIECE_IMG = 1004;
+    private String pendingPieceKey = null;
 
     private WebView webView;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -186,6 +188,13 @@ public class MainActivity extends Activity implements Downloader.Callback {
             new Thread(new Runnable() {
                 @Override public void run() { installEngineFromUri(engineUri); }
             }, "engine-install").start();
+        } else if (requestCode == REQ_PIECE_IMG) {
+            final Uri imgUri = uri;
+            final String key = pendingPieceKey;
+            pendingPieceKey = null;
+            new Thread(new Runnable() {
+                @Override public void run() { importPieceImage(imgUri, key); }
+            }, "piece-import").start();
         }
     }
 
@@ -879,6 +888,43 @@ public class MainActivity extends Activity implements Downloader.Callback {
         return new String(bos.toByteArray(), "UTF-8");
     }
 
+    private java.io.File customPiecesDir() {
+        java.io.File d = new java.io.File(getFilesDir(), "custompieces");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** 导入自定义棋子图片：居中裁方 → 150×150 → 存 PNG（v1.2.1） */
+    private void importPieceImage(Uri uri, String key) {
+        if (key == null || key.isEmpty()) return;
+        java.io.InputStream in = null;
+        java.io.FileOutputStream fos = null;
+        android.graphics.Bitmap src = null, cropped = null, scaled = null;
+        try {
+            in = getContentResolver().openInputStream(uri);
+            src = android.graphics.BitmapFactory.decodeStream(in);
+            if (src == null) { js("window.THEME&&THEME.onCustomPieceImported(" + quote(key) + ",false," + quote("无法解码图片（格式不支持？）") + ")"); return; }
+            int w = src.getWidth(), h = src.getHeight();
+            int side = Math.min(w, h);
+            if (side <= 0) { js("window.THEME&&THEME.onCustomPieceImported(" + quote(key) + ",false," + quote("图片尺寸无效") + ")"); return; }
+            cropped = android.graphics.Bitmap.createBitmap(src, (w - side) / 2, (h - side) / 2, side, side);
+            scaled = android.graphics.Bitmap.createScaledBitmap(cropped, 150, 150, true);
+            fos = new java.io.FileOutputStream(new java.io.File(customPiecesDir(), key + ".png"));
+            scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos);
+            fos.flush();
+            js("window.THEME&&THEME.onCustomPieceImported(" + quote(key) + ",true)");
+        } catch (Throwable t) {
+            Log.w(TAG, "import piece image: " + t);
+            js("window.THEME&&THEME.onCustomPieceImported(" + quote(key) + ",false," + quote("导入出错: " + t.getMessage()) + ")");
+        } finally {
+            try { if (fos != null) fos.close(); } catch (Throwable ignored) {}
+            try { if (in != null) in.close(); } catch (Throwable ignored) {}
+            if (src != null) src.recycle();
+            if (cropped != null && cropped != src) cropped.recycle();
+            if (scaled != null && scaled != cropped) scaled.recycle();
+        }
+    }
+
     private void writeUriText(Uri uri, String text) throws Exception {
         OutputStream out = getContentResolver().openOutputStream(uri, "w");
         out.write(text.getBytes("UTF-8"));
@@ -1213,5 +1259,84 @@ public class MainActivity extends Activity implements Downloader.Callback {
 
         @JavascriptInterface
         public String openingLookup(String prefix) { return lookupOpening(prefix); }
+
+        @JavascriptInterface
+        public void pickPieceImage(String key) {
+            pendingPieceKey = key;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            try {
+                startActivityForResult(i, REQ_PIECE_IMG);
+            } catch (Throwable t) {
+                // 部分 ROM 不支持 GET_CONTENT，回退 OPEN_DOCUMENT
+                try {
+                    Intent i2 = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i2.addCategory(Intent.CATEGORY_OPENABLE);
+                    i2.setType("image/*");
+                    startActivityForResult(i2, REQ_PIECE_IMG);
+                } catch (Throwable t2) {
+                    pendingPieceKey = null;
+                    toast("无法打开图片选择器");
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public String customPieceDir() {
+            return "file://" + customPiecesDir().getAbsolutePath();
+        }
+
+        @JavascriptInterface
+        public boolean clearCustomPieces() {
+            boolean ok = true;
+            java.io.File d = customPiecesDir();
+            java.io.File[] files = d.listFiles();
+            if (files != null) {
+                for (java.io.File f : files) {
+                    if (f.isFile() && f.getName().endsWith(".png") && !f.delete()) ok = false;
+                }
+            }
+            return ok;
+        }
+
+        @JavascriptInterface
+        public String listCustomPieces() {
+            StringBuilder sb = new StringBuilder();
+            java.io.File[] files = customPiecesDir().listFiles();
+            if (files != null) {
+                for (java.io.File f : files) {
+                    if (f.isFile() && f.getName().endsWith(".png")) {
+                        if (sb.length() > 0) sb.append(',');
+                        sb.append(f.getName());
+                    }
+                }
+            }
+            return sb.toString();
+        }
+
+        /** 自定义棋子转为 data URL（绕开 WebView file:// 加载限制），文件不存在返回空串 */
+        @JavascriptInterface
+        public String customPieceData(String key) {
+            try {
+                if (key == null || key.isEmpty()) return "";
+                java.io.File f = new java.io.File(customPiecesDir(), key + ".png");
+                if (!f.exists() || f.length() <= 0 || f.length() > 4 * 1024 * 1024) return "";
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                byte[] buf = new byte[(int) f.length()];
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) break;
+                    off += n;
+                }
+                in.close();
+                if (off <= 0) return "";
+                return "data:image/png;base64," + android.util.Base64.encodeToString(buf, android.util.Base64.NO_WRAP);
+            } catch (Throwable t) {
+                Log.w(TAG, "customPieceData: " + t);
+                return "";
+            }
+        }
     }
 }

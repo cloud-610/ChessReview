@@ -27,7 +27,9 @@ var DEFAULT_SETTINGS = {
   reviewDepth: 18,
   liveDepth: 13,
   liveOn: 1,
-  onlineBook: 1       // 在线开局库（lichess 开局浏览器）
+  onlineBook: 1,      // 在线开局库（lichess 开局浏览器）
+  pieceSet: 'default',   // v1.2.1：棋子样式（default / lichess 官方集合名）
+  boardTheme: 'default'  // v1.2.1：棋盘主题（default / lichess 官方主题名）
 };
 
 function loadSettings() {
@@ -375,6 +377,25 @@ function renderBoardMoveList() {
     refreshBoardView();
   });
   updateBoardBadge();
+  renderLiveComment();
+}
+
+/* v1.2.0：实时评价评注卡——照搬复盘 renderComment，展示当前所看一步 */
+function renderLiveComment() {
+  var box = document.getElementById('liveComment');
+  if (!box) return;
+  var n = (App.navIdx != null) ? App.navIdx : (App.game ? App.game.ucis.length : 0);
+  if (!App.game || n <= 0 || !App.gameMeta || !App.gameMeta[n - 1]) { box.innerHTML = ''; return; }
+  var nodes = [];
+  for (var i = 0; i <= n; i++) {
+    var fen = (App.game.fenHistory && App.game.fenHistory[i]) || '';
+    var parts = fen.split(' ');
+    var turn = (parts.length > 1) ? parts[1] : 'w';
+    var cached = (App._nodeCache && fen) ? App._nodeCache[fen] : null;
+    nodes.push({ turn: turn === 'b' ? 'b' : 'w', fen: fen, pv1: (cached && cached.pv1) ? cached.pv1 : [] });
+  }
+  try { UI.renderComment({ moves: App.gameMeta, nodes: nodes }, n, box); }
+  catch (e) { box.innerHTML = ''; }
 }
 
 /* 棋盘小徽章：当前所看那一手的评价，显示在落子格右上角（原有着法列表徽章保持不变） */
@@ -690,7 +711,7 @@ function syncSettingsView() {
   // v1.1.2：版本号最先同步（即使后续步骤异常也显示正确版本）
   try {
     var ver0 = document.getElementById('setVersion');
-    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.1.4（浏览器测试）';
+    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.1（浏览器测试）';
   } catch (e) {}
   function setVal(id, v) {
     try { var e = document.getElementById(id); if (e) e.value = String(v); } catch (e2) {}
@@ -700,11 +721,14 @@ function syncSettingsView() {
   setVal('setLiveDepth', s.liveDepth);
   setVal('setReviewDepth', s.reviewDepth);
   setVal('setHash', s.hash);
+  setVal('setPiece', s.pieceSet || 'default');
+  setVal('setBoardTheme', s.boardTheme || 'default');
   try {
     var ver = document.getElementById('setVersion');
-    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.1.4（浏览器测试）';
+    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.1（浏览器测试）';
   } catch (e) {}
   renderModelsList();
+  try { if (window.THEME && THEME.renderCustomPreviews) THEME.renderCustomPreviews(); } catch (e) {}
   try { renderDiag(); } catch (e) {}
 }
 
@@ -755,6 +779,16 @@ function bindSettingsEvents() {
   if (hs) hs.addEventListener('change', function () {
     App.settings.hash = +this.value; saveSettings();
     Engine.setOption('Hash', this.value);
+  });
+  var ps = get('setPiece');
+  if (ps) ps.addEventListener('change', function () {
+    App.settings.pieceSet = this.value; saveSettings();
+    if (window.THEME) THEME.applyPieces(this.value);
+  });
+  var bt = get('setBoardTheme');
+  if (bt) bt.addEventListener('change', function () {
+    App.settings.boardTheme = this.value; saveSettings();
+    if (window.THEME) THEME.applyBoard(this.value);
   });
   var md = get('btnModelDownload');
   if (md) md.addEventListener('click', function () {
@@ -990,6 +1024,7 @@ function boot() {
   loadSettings();
   App.liveOn = !!App.settings.liveOn;
   if (typeof BookOnline !== 'undefined') BookOnline.enabled = App.settings.onlineBook !== 0;
+  if (window.THEME) THEME.apply();
   Engine.init();
 
   // 控制器

@@ -127,10 +127,11 @@ var REVIEW = {};
 
     // 被强迫：唯一合法着法（只能这么走，其他走法都不合法）
     var forced = legalCount === 1;
-    // 谱着（v1.1.4）：内置离线开局库优先（App 内 TSV 全量内存匹配，0 延迟）；
+    // 谱着（v1.1.5）：内置离线开局库优先（App 内 TSV 全量内存匹配，0 延迟）；
+    // 契约：sans 已是“截至本手的 SAN 前缀数组”（调用方负责截取）；
     // 未命中时在线开局库（有数据时以其为准），再回退本地小库
     var bookName;
-    var sansPrefix = (sans && sans.length > moveIdx) ? sans.slice(0, moveIdx + 1).join(' ') : '';
+    var sansPrefix = (sans && sans.length) ? sans.join(' ') : '';
     var offlineName = null;
     if (sansPrefix && window.Android && window.Android.openingLookup) {
       try {
@@ -317,7 +318,7 @@ var REVIEW = {};
         var k = idx;
         if (k >= 1 && nodes[k - 1].analyzed && nodes[k].analyzed) {
           var mvIdx = k - 1;
-          var c = classifyMove(nodes, mvIdx, nodes[k].prefix, sans);
+          var c = classifyMove(nodes, mvIdx, nodes[k].prefix, sans.slice(0, k));
           var meta = {
             uci: nodes[k].playedUci, san: nodes[k].playedSan,
             cls: c.cls, loss: c.loss, winB: c.winB, winA: c.winA,

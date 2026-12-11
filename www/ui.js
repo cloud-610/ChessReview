@@ -126,8 +126,10 @@ var UI = {
       for (var u = 0; u < 8; u++) {
         var sq = this._viewToSq(u, v);
         var div = document.createElement('div');
-        div.className = 'sq ' + ((((sq & 7) + (sq >> 3)) % 2 === 0) ? 'light' : 'dark');
+        div.className = 'sq ' + ((((sq & 7) + (sq >> 3)) % 2 === 1) ? 'light' : 'dark');
         div.dataset.sq = sq;
+        div.style.setProperty('--u', u);
+        div.style.setProperty('--v', v);
         if (v === 7) div.innerHTML += '<span class="coord coord-file">' + 'abcdefgh'[sq & 7] + '</span>';
         if (u === 0) div.innerHTML += '<span class="coord coord-rank">' + ((sq >> 3) + 1) + '</span>';
         board.appendChild(div);
@@ -280,7 +282,17 @@ var UI = {
       { t: 5, name: 'queen' }, { t: 4, name: 'rook' }, { t: 3, name: 'bishop' }, { t: 2, name: 'knight' }
     ];
     layer.innerHTML = types.map(function (x) {
-      return '<button data-promo="' + x.t + '">' + self.PIECE_SVG[(isWhite ? 'w' : 'b') + x.name] + '</button>';
+      var k = (isWhite ? 'w' : 'b') + x.name;
+      var inner;
+      var dataUrl = self.PIECE_DATA && self.PIECE_DATA[k];
+      if (dataUrl) {
+        inner = '<img src="' + dataUrl + '" alt="">';
+      } else if (self.PIECE_SET && self.PIECE_FILE && (!self.PIECE_AVAIL || self.PIECE_AVAIL[self.PIECE_FILE[k]])) {
+        inner = '<img src="' + self.PIECE_SET + self.PIECE_FILE[k] + '.' + (self.PIECE_EXT || 'svg') + '" alt="">';
+      } else {
+        inner = self.PIECE_SVG[k];
+      }
+      return '<button data-promo="' + x.t + '">' + inner + '</button>';
     }).join('');
     layer.classList.remove('hidden');
     layer.querySelectorAll('button').forEach(function (btn) {
@@ -315,7 +327,16 @@ var UI = {
       el.className = 'piece';
       el.dataset.key = key;
       el.dataset.sq = sq;
-      el.innerHTML = this.PIECE_SVG[key];
+      var inner;
+      var dataUrl = this.PIECE_DATA && this.PIECE_DATA[key];
+      if (dataUrl) {
+        inner = '<img src="' + dataUrl + '" alt="">';
+      } else if (this.PIECE_SET && this.PIECE_FILE && (!this.PIECE_AVAIL || this.PIECE_AVAIL[this.PIECE_FILE[key]])) {
+        inner = '<img src="' + this.PIECE_SET + this.PIECE_FILE[key] + '.' + (this.PIECE_EXT || 'svg') + '" alt="">';
+      } else {
+        inner = this.PIECE_SVG[key];
+      }
+      el.innerHTML = inner;
       layer.appendChild(el);
       this._pieceEls[sq] = el;
       var uv = this._sqToView(sq);

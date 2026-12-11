@@ -14,6 +14,7 @@
   <nav id="tabs">
     <button data-view="board" class="active">棋盘</button>
     <button data-view="review">复盘</button>
+    <button data-view="cloud">对局库</button>
     <button data-view="engines">引擎库</button>
     <button data-view="settings">设置</button>
   </nav>
@@ -60,6 +61,7 @@
 
     <div id="boardMovesBox">
       <div class="panel-title">着法 <span class="hint">（实时评价）</span></div>
+      <div id="liveComment"></div>
       <div id="boardMoves"></div>
     </div>
   </section>
@@ -119,6 +121,25 @@
     </div>
   </section>
 
+  <!-- ============ 对局库视图（v1.2.0：网棋用户名免密获取最近 100 盘） ============ -->
+  <section id="view-cloud" class="view">
+    <div class="set-card">
+      <div class="sec-title">网棋对局获取</div>
+      <div class="set-row"><label>平台</label><select id="cloudPlatform">
+        <option value="lichess">lichess.org</option>
+        <option value="chess">chess.com</option>
+      </select></div>
+      <div class="set-row"><label>用户名</label><input id="cloudUser" type="text" spellcheck="false" placeholder="无需密码，只需用户名"></div>
+      <button class="btn small" id="btnCloudFetch">获取对局</button>
+      <div id="cloudStatus" class="set-note">获取一次即保存到本机；之后打开此页直接读取缓存，不会重复请求服务器。</div>
+    </div>
+    <div class="set-card">
+      <div class="sec-title">对局列表（最近 100 盘）</div>
+      <div id="cloudMeta" class="set-note"></div>
+      <div id="cloudList"></div>
+    </div>
+  </section>
+
   <!-- ============ 引擎库视图（v1.1.2：本地引擎管理） ============ -->
   <section id="view-engines" class="view">
     <div class="set-card">
@@ -133,6 +154,50 @@
   <section id="view-settings" class="view">
     <div id="settingsBody">
       <div class="set-card">
+        <div class="sec-title">外观</div>
+        <div class="set-row"><label>棋子样式</label><select id="setPiece">
+          <option value="default">默认</option>
+          <option value="cburnett">经典 cburnett（lichess 默认）</option>
+          <option value="merida">Merida</option>
+          <option value="pirouetti">Pirouetti</option>
+          <option value="chessnut">Chessnut</option>
+          <option value="chess7">Chess7</option>
+          <option value="reillycraig">Reilly Craig</option>
+          <option value="custom">自定义图片</option>
+        </select></div>
+        <div class="set-row"><label>棋盘样式</label><select id="setBoardTheme">
+          <option value="default">默认绿</option>
+          <option value="green">lichess 绿</option>
+          <option value="brown">标准棕</option>
+          <option value="blue">lichess 蓝</option>
+          <option value="wood">木纹</option>
+          <option value="blue3">深蓝</option>
+          <option value="maple">枫木</option>
+          <option value="purple">紫</option>
+          <option value="ic">IC</option>
+          <option value="grey">灰</option>
+          <option value="marble">大理石</option>
+        </select></div>
+        <div class="set-note">棋子与棋盘均为 lichess.org 官方样式，已内置到本机，切换即时生效，无需联网。</div>
+        <div class="sec-title" style="margin-top:14px">自定义棋子图片</div>
+        <div class="set-note">点击下方棋子选择图片。导入的图片会自动<b>居中裁剪为正方形并缩放到 150×150 像素</b>（图片尺寸会变化），建议使用背景透明的 PNG。</div>
+        <div id="customPieceGrid" class="cp-grid">
+          <button class="cp-cell" data-piece="wking"><img class="cp-img" alt=""><span class="cp-ph">白王</span><span class="cp-name">白王</span></button>
+          <button class="cp-cell" data-piece="wqueen"><img class="cp-img" alt=""><span class="cp-ph">白后</span><span class="cp-name">白后</span></button>
+          <button class="cp-cell" data-piece="wrook"><img class="cp-img" alt=""><span class="cp-ph">白车</span><span class="cp-name">白车</span></button>
+          <button class="cp-cell" data-piece="wbishop"><img class="cp-img" alt=""><span class="cp-ph">白象</span><span class="cp-name">白象</span></button>
+          <button class="cp-cell" data-piece="wknight"><img class="cp-img" alt=""><span class="cp-ph">白马</span><span class="cp-name">白马</span></button>
+          <button class="cp-cell" data-piece="wpawn"><img class="cp-img" alt=""><span class="cp-ph">白兵</span><span class="cp-name">白兵</span></button>
+          <button class="cp-cell" data-piece="bking"><img class="cp-img" alt=""><span class="cp-ph">黑王</span><span class="cp-name">黑王</span></button>
+          <button class="cp-cell" data-piece="bqueen"><img class="cp-img" alt=""><span class="cp-ph">黑后</span><span class="cp-name">黑后</span></button>
+          <button class="cp-cell" data-piece="brook"><img class="cp-img" alt=""><span class="cp-ph">黑车</span><span class="cp-name">黑车</span></button>
+          <button class="cp-cell" data-piece="bbishop"><img class="cp-img" alt=""><span class="cp-ph">黑象</span><span class="cp-name">黑象</span></button>
+          <button class="cp-cell" data-piece="bknight"><img class="cp-img" alt=""><span class="cp-ph">黑马</span><span class="cp-name">黑马</span></button>
+          <button class="cp-cell" data-piece="bpawn"><img class="cp-img" alt=""><span class="cp-ph">黑兵</span><span class="cp-name">黑兵</span></button>
+        </div>
+        <button class="btn small" id="btnCustomPieceClear">清除自定义棋子</button>
+      </div>
+      <div class="set-card">
         <div class="sec-title">引擎</div>
         <div class="set-row"><label>实时评价</label><select id="setLive">
           <option value="1">开启（走子后立即评估）</option>
@@ -142,7 +207,7 @@
           <option value="1">开启（lichess 开局数据库）</option>
           <option value="0">关闭（仅本地库）</option>
         </select></div>
-        <div class="set-note">谱着判定优先查询 lichess 在线开局库（会把局面 FEN 发送到 lichess.org），离线或超时自动回退本地库。</div>
+        <div class="set-note">谱着判定优先查询 lichess 在线开局库（会把局面 FEN 发送到 lichess.org，请避免频繁查询，以免给服务器增加负担），离线或超时自动回退本地库；不想联网可在此选择「关闭」。</div>
         <div class="set-row"><label>实时分析深度</label><select id="setLiveDepth">
           <option value="10">10（快）</option><option value="12">12（快）</option>
           <option value="13">13（均衡）</option><option value="14">14（均衡）</option>
@@ -167,7 +232,7 @@
       </div>
       <div class="set-card">
         <div class="sec-title">应用更新</div>
-        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.1.4</span></div>
+        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.2.1</span></div>
         <div class="set-note">检查源：GitHub Releases（cloud-610/ChessReview，仅正式版，自动跳过预发布与草稿）。</div>
         <button class="btn small" id="btnUpdateCheck">检查更新</button>
         <div id="updateResult" class="set-note"></div>
@@ -255,11 +320,24 @@
   </div>
 </div>
 
+<div id="dlgCloudAgree" class="dlg">
+  <div class="dlg-card">
+    <div class="dlg-title">使用须知</div>
+    <div class="dlg-note">请不要多次获取对局，以免给 lichess.org 与 chess.com 的服务器造成负担。</div>
+    <div class="dlg-actions">
+      <button data-close="dlgCloudAgree" class="btn small">取消</button>
+      <button id="btnCloudAgreeOk" class="btn primary">同意并继续</button>
+    </div>
+  </div>
+</div>
+
 <script src="core-chess.js"></script>
 <script src="book.js"></script>
 <script src="engine-bridge.js"></script>
 <script src="review.js"></script>
 <script src="ui.js"></script>
 <script src="main.js"></script>
+<script src="cloud-games.js"></script>
+<script src="theme.js"></script>
 </body>
 </html>

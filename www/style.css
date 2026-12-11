@@ -356,3 +356,57 @@ main { max-width: 540px; margin: 0 auto; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: #57534E; border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------------- v1.2.0 对局库 ---------------- */
+.cloud-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: var(--panel-deep); border: 1px solid #4A4844; border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 6px; color: var(--text);
+  cursor: pointer; font-size: 13px;
+}
+.cloud-item:active { border-color: var(--accent); }
+.ci-color {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 6px;
+  background: #3d3a37; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; color: var(--muted);
+}
+.ci-players { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-result { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.ci-date { flex: 0 0 auto; color: #7d7871; font-size: 11px; }
+.cloud-empty { color: var(--muted); font-size: 13px; padding: 12px 0; text-align: center; }
+
+/* ---------------- v1.2.1 lichess 官方棋盘主题（单层整图背景，性能更好） ---------------- */
+body[data-board] #board::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image: var(--board-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+body[data-board] .sq { background-color: transparent; background-image: none; }
+body[data-board="green"]   { --board-img: url('../board/green.png'); }
+body[data-board="brown"]   { --board-img: url('../board/brown.png'); }
+body[data-board="blue"]    { --board-img: url('../board/blue.png'); }
+body[data-board="purple"]  { --board-img: url('../board/purple.png'); }
+body[data-board="ic"]      { --board-img: url('../board/ic.png'); }
+body[data-board="wood"]    { --board-img: url('../board/wood.jpg'); }
+body[data-board="blue3"]   { --board-img: url('../board/blue3.jpg'); }
+body[data-board="maple"]   { --board-img: url('../board/maple.jpg'); }
+body[data-board="grey"]    { --board-img: url('../board/grey.jpg'); }
+body[data-board="marble"]  { --board-img: url('../board/marble.jpg'); }
+
+/* v1.2.1 棋子集 <img> 模式（lichess 官方 SVG） */
+.piece img { width: 100%; height: 100%; display: block; }
+#promoLayer button img { width: 100%; height: 100%; }
+
+/* v1.2.1 自定义棋子图片格子 */
+.cp-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 8px 0; }
+.cp-cell {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  aspect-ratio: 1 / 1; background: var(--panel-deep); border: 1px solid #4A4844; border-radius: 8px;
+  padding: 4px; cursor: pointer; overflow: hidden;
+}
+.cp-cell:active { border-color: var(--accent); }
+.cp-img { width: 100%; height: 100%; object-fit: contain; display: none; }
+.cp-ph { font-size: 12px; color: var(--muted); }
+.cp-name { position: absolute; right: 3px; bottom: 2px; font-size: 9px; color: #7d7871; pointer-events: none; }
