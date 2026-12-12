@@ -26,6 +26,9 @@ var REVIEW = {};
   function nodeWinPct(node) {
     if (!node) return null;
     if (node.analyzed === false) return null;
+    // 终局：被将死一方胜率 0，闷杀和棋双方各 50
+    if (node.terminal === 'mate') return node.turn === 'w' ? 0 : 100;
+    if (node.terminal === 'stalemate') return 50;
     var mateW = node.mateW, cpW = node.cpW;
     if (mateW !== null && mateW !== undefined) return mateW > 0 ? 100 : 0;
     if (cpW === null || cpW === undefined) return null;
@@ -34,6 +37,8 @@ var REVIEW = {};
 
   function evalStr(node) {
     if (!node) return '';
+    if (node.terminal === 'mate') return node.turn === 'w' ? '#-0' : '#0';
+    if (node.terminal === 'stalemate') return '0.0';
     if (node.mateW !== null && node.mateW !== undefined) {
       return node.mateW > 0 ? '#' + node.mateW : '#-' + (-node.mateW);
     }
@@ -46,7 +51,7 @@ var REVIEW = {};
   function makeNode(fen, turn, legalCount) {
     return {
       fen: fen, turn: turn, legalCount: legalCount,
-      analyzed: false,
+      analyzed: false, terminal: null,
       cp1: null, mate1: null, best1: null, pv1: [], depth1: 0,
       cp2: null, mate2: null, best2: null, pv2: [], depth2: 0,
       cpW: null, mateW: null
@@ -57,6 +62,14 @@ var REVIEW = {};
   function fillNode(node, res) {
     node.analyzed = true;
     if (!res) return;
+    if (res.terminal) {
+      // 终局局面没有引擎着法，只标记终局类型，胜负由 nodeWinPct 按行棋方推算
+      node.terminal = res.terminal;
+      node.cp1 = null; node.mate1 = null; node.best1 = null; node.pv1 = []; node.depth1 = 0;
+      node.cp2 = null; node.mate2 = null; node.best2 = null; node.pv2 = []; node.depth2 = 0;
+      node.cpW = null; node.mateW = null;
+      return;
+    }
     node.cp1 = res.cp1; node.mate1 = res.mate1;
     node.best1 = res.best; node.pv1 = res.pv1 || []; node.depth1 = res.depth1 || 0;
     node.cp2 = res.cp2; node.mate2 = res.mate2;
@@ -284,6 +297,7 @@ var REVIEW = {};
         if (useCache && useCache.analyzed) {
           node.bookOnline = useCache.bookOnline || null;
           fillNode(node, {
+            terminal: useCache.terminal || null,
             cp1: useCache.cp1, mate1: useCache.mate1, best: useCache.best1, pv1: useCache.pv1,
             depth1: useCache.depth1, cp2: useCache.cp2, mate2: useCache.mate2,
             best2: useCache.best2, pv2: useCache.pv2, depth2: useCache.depth2
@@ -291,8 +305,9 @@ var REVIEW = {};
           afterNode();
           return;
         }
-        // 在线开局库与引擎分析并行（仅开局阶段；失败/超时自动回退本地库）
-        var bookPromise = (typeof BookOnline !== 'undefined' && BookOnline.enabled && idx < BookOnline.MAX_PLY)
+        // 在线开局库与引擎分析并行（仅开局阶段；终局局面无着法不入库；失败/超时自动回退本地库）
+        var bookPromise = (typeof BookOnline !== 'undefined' && BookOnline.enabled &&
+          idx < BookOnline.MAX_PLY && node.legalCount > 0)
           ? BookOnline.get(node.fen) : Promise.resolve(null);
         Engine.analyze(node.fen, { depth: depth }).then(function (res) {
           return bookPromise.then(function (bo) {

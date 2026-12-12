@@ -452,7 +452,8 @@ var UI = {
     var fill = this.els.evalFill;
     if (!fill) return;
     var pct = (pctWhite === null || pctWhite === undefined) ? 50 : Math.max(0, Math.min(100, pctWhite));
-    // orientation w: 白在下；b: 翻转
+    // 填充始终表示白方胜率份额，贴住白方所在的一侧：正立白在下、翻转白在上
+    // （v1.2.2 修复：翻转后此前用 100-pct，导致侧条与评注卡胜率条方向相反）
     if (this.orientation === 'w') {
       fill.style.bottom = '0';
       fill.style.top = 'auto';
@@ -460,7 +461,7 @@ var UI = {
     } else {
       fill.style.top = '0';
       fill.style.bottom = 'auto';
-      fill.style.height = (100 - pct) + '%';
+      fill.style.height = pct + '%';
     }
     this.els.evalNum.textContent = thinking ? '…' : (str || '0.0');
     this.els.evalNum.classList.toggle('thinking', !!thinking);

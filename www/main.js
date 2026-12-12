@@ -254,6 +254,8 @@ function renderLiveNode(node) {
 
 function livePump() {
   if (!App.liveOn || liveBusy || !App.pos || !Engine.ready) return;
+  // 只在棋盘视图跑实时评价：复盘视图的评估只能来自复盘结果，否则侧条会被另一路评估覆盖
+  if (App.view !== 'board') return;
   // 引擎执子期间不占用引擎算力（其看棋期间也不展示实时评价）
   if (App.enginePlay && App.pos.turn === App.enginePlay.side) return;
   var curFen = App.pos.fen();
@@ -284,10 +286,11 @@ function livePump() {
       REVIEW.fillNode(node, res);
       App._nodeCache[target] = node;
       App.lastNodeAnalysis = node;
-      if (App.pos && target === App.pos.fen()) renderLiveNode(node);
+      if (App.pos && target === App.pos.fen() && App.view === 'board') renderLiveNode(node);
       processBadges();
       renderBoardMoveList();
-      attachOnlineBook(node, target);
+      // 终局局面没有着法，不必查在线开局库
+      if (!node.terminal) attachOnlineBook(node, target);
     }
     setTimeout(livePump, 30);
   }).catch(function () {
@@ -301,7 +304,8 @@ function scheduleLive() { livePump(); }
 /* 渐进深度实时刷新（info 行到达时） */
 Engine._onInfo = function (parsed, fen) {
   if (!App.pos || fen !== App.pos.fen()) return;
-  if (App.view !== 'board' && App.view !== 'review') return;
+  // 复盘视图的侧条由复盘节点驱动，实时信息不再覆盖它
+  if (App.view !== 'board') return;
   var white = App.pos.turn === 'w';
   var cpW = parsed.cp !== null ? (white ? parsed.cp : -parsed.cp) : null;
   var mateW = parsed.mate !== null ? (white ? parsed.mate : -parsed.mate) : null;
@@ -711,7 +715,7 @@ function syncSettingsView() {
   // v1.1.2：版本号最先同步（即使后续步骤异常也显示正确版本）
   try {
     var ver0 = document.getElementById('setVersion');
-    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.1（浏览器测试）';
+    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.2（浏览器测试）';
   } catch (e) {}
   function setVal(id, v) {
     try { var e = document.getElementById(id); if (e) e.value = String(v); } catch (e2) {}
@@ -725,7 +729,7 @@ function syncSettingsView() {
   setVal('setBoardTheme', s.boardTheme || 'default');
   try {
     var ver = document.getElementById('setVersion');
-    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.1（浏览器测试）';
+    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.2（浏览器测试）';
   } catch (e) {}
   renderModelsList();
   try { if (window.THEME && THEME.renderCustomPreviews) THEME.renderCustomPreviews(); } catch (e) {}

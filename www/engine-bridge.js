@@ -77,10 +77,29 @@ var Engine = {
     return { fen: fen, resolve: null, reject: null, info: {}, timer: null, done: false, bestmove: null };
   },
 
+  /* 终局判定：无合法着法则为 'mate'（被将死）或 'stalemate'（闷杀和棋）。
+   * 这类局面绝不能送进引擎搜索——Stockfish 在根节点无着法时求解会异常退出。 */
+  _terminalState: function (fen) {
+    try {
+      var p = new Position(fen);
+      if (p.genMoves(true).length) return null;
+      return p.inCheck() ? 'mate' : 'stalemate';
+    } catch (e) { return null; }
+  },
+
   analyze: function (fen, opts) {
     var self = this;
     opts = opts || {};
     var depth = opts.depth || 14;
+    var term = this._terminalState(fen);
+    if (term) {
+      return Promise.resolve({
+        fen: fen, reason: 'terminal', terminal: term,
+        best: null, bestmove: null,
+        cp1: null, mate1: null, pv1: [], depth1: 0,
+        cp2: null, mate2: null, best2: null, pv2: [], depth2: 0
+      });
+    }
     var pending = this._makePending(fen);
     this._queue.push(pending);
     if (!this._mockMode) {

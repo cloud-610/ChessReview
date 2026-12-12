@@ -207,7 +207,7 @@
           <option value="1">开启（lichess 开局数据库）</option>
           <option value="0">关闭（仅本地库）</option>
         </select></div>
-        <div class="set-note">谱着判定优先查询 lichess 在线开局库（会把局面 FEN 发送到 lichess.org，请避免频繁查询，以免给服务器增加负担），离线或超时自动回退本地库；不想联网可在此选择「关闭」。</div>
+        <div class="set-note">谱着判定优先查询 lichess 在线开局库（会把当前局面的 FEN 发送到 lichess.org）。请勿频繁查询，以免给服务器增加负担；如不希望联网查询，请在此选择「关闭」。关闭、离线或超时都自动回退内置的本地开局库。</div>
         <div class="set-row"><label>实时分析深度</label><select id="setLiveDepth">
           <option value="10">10（快）</option><option value="12">12（快）</option>
           <option value="13">13（均衡）</option><option value="14">14（均衡）</option>
@@ -232,7 +232,7 @@
       </div>
       <div class="set-card">
         <div class="sec-title">应用更新</div>
-        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.2.1</span></div>
+        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.2.2</span></div>
         <div class="set-note">检查源：GitHub Releases（cloud-610/ChessReview，仅正式版，自动跳过预发布与草稿）。</div>
         <button class="btn small" id="btnUpdateCheck">检查更新</button>
         <div id="updateResult" class="set-note"></div>
