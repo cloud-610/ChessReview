@@ -179,9 +179,11 @@ main { max-width: 540px; margin: 0 auto; }
 .b-book { background: #9C6B3F; }         /* 谱着 棕色 */
 .b-inaccuracy { background: #E6A923; }   /* 软招 黄 ?! */
 .b-mistake { background: #E58A2A; }      /* 错招 橙 ? */
+.b-tricky { background: #A77BC4; }       /* 刁钻 紫 !? */
 .b-miss { background: #E069A8; }         /* 失误 粉红 ✕ */
 .b-blunder { background: #D3453B; }      /* 败招 红 ?? */
 .b-forced { background: #71A344; }       /* 被强迫 绿右箭头 */
+.b-none { background: transparent; }     /* 不评价：不画徽章 */
 
 /* 棋盘落子格右上角小徽章（比着法列表徽章小，不遮挡棋子主体） */
 .sq-badge {
@@ -410,3 +412,35 @@ body[data-board="marble"]  { --board-img: url('../board/marble.jpg'); }
 .cp-img { width: 100%; height: 100%; object-fit: contain; display: none; }
 .cp-ph { font-size: 12px; color: var(--muted); }
 .cp-name { position: absolute; right: 3px; bottom: 2px; font-size: 9px; color: #7d7871; pointer-events: none; }
+
+/* ---------------- v1.2.3 拖动摆子导入 FEN ---------------- */
+#edGrid {
+  display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+  width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  box-shadow: 0 2px 10px rgba(0,0,0,.35);
+}
+.ed-sq { position: relative; display: flex; align-items: center; justify-content: center; }
+.ed-sq.light { background: var(--board-light); }
+.ed-sq.dark { background: var(--board-dark); }
+.ed-sq.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.ed-piece { width: 100%; height: 100%; pointer-events: none; }
+.ed-piece img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.ed-piece svg { width: 100%; height: 100%; display: block; }
+#edPalette { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; align-items: center; }
+.ed-pal {
+  width: 38px; height: 38px; padding: 2px; border: 1px solid #4A4844; border-radius: 8px;
+  background: var(--panel-deep); display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.ed-pal img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.ed-pal.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.ed-erase { color: var(--muted); font-size: 20px; font-weight: 700; line-height: 1; }
+.ed-erase-x { pointer-events: none; }
+.ed-ghost {
+  position: fixed; width: 42px; height: 42px; transform: translate(-50%, -50%);
+  pointer-events: none; z-index: 300; opacity: .9;
+}
+.ed-ghost img, .ed-ghost svg { width: 100%; height: 100%; object-fit: contain; }
+.ed-cast { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text); }
+.ed-cast input { width: 16px; height: 16px; }

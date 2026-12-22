@@ -29,14 +29,17 @@ var DEFAULT_SETTINGS = {
   liveOn: 1,
   onlineBook: 1,      // 在线开局库（lichess 开局浏览器）
   pieceSet: 'default',   // v1.2.1：棋子样式（default / lichess 官方集合名）
-  boardTheme: 'default'  // v1.2.1：棋盘主题（default / lichess 官方主题名）
+  boardTheme: 'default', // v1.2.1：棋盘主题（default / lichess 官方主题名）
+  reviewMode: 'std_all'  // v1.2.3：复盘模式 std/seg（全深度/分段深度） × all/key（全部评价/只评价关键类）
 };
 
 function loadSettings() {
+  var saved = {};
   try {
     var raw = window.Android ? window.Android.prefGet('settings') : (localStorage.getItem('settings') || '');
-    App.settings = Object.assign({}, DEFAULT_SETTINGS, raw ? JSON.parse(raw) : {});
-  } catch (e) { App.settings = Object.assign({}, DEFAULT_SETTINGS); }
+    if (raw) saved = JSON.parse(raw);
+  } catch (e) { saved = {}; }
+  App.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   // v1.0.2 迁移：旧版本无 onlineBook；未自定义复盘深度时提升到 18
   var migrated = false;
   if (App.settings.onlineBook === undefined) { App.settings.onlineBook = 1; migrated = true; }
@@ -44,7 +47,50 @@ function loadSettings() {
     App.settings.reviewDepth = 18;
   }
   if (migrated) saveSettings();
+  // v1.2.3 迁移：默认值会预填 reviewMode，须看存量里有没有该字段；
+  // 老版本只有 reviewFilter → 映射为新模式；非法值归一到 std_all
+  if (!('reviewMode' in saved)) {
+    App.settings.reviewMode = (saved.reviewFilter === 'key') ? 'std_key' : 'std_all';
+    try { delete App.settings.reviewFilter; } catch (e2) {}
+    saveSettings();
+  } else if (['std_all', 'std_key', 'seg_all', 'seg_key'].indexOf(App.settings.reviewMode) < 0) {
+    App.settings.reviewMode = 'std_all';
+    saveSettings();
+  }
 }
+/* ---------------- FEN 导入合法性校验（v1.2.3） ----------------
+ * 非法局面（缺王/双王相邻/兵在底线/子力超限/非行棋方被将）会让 Stockfish
+ * 异常退出，整个引擎直接挂掉。任何 FEN 导入路径都必须先过这道闸。
+ * 返回 '' 表示合法，否则返回具体原因。 */
+function checkFenImport(f) {
+  var pos;
+  try { pos = new Position(f); }
+  catch (e) { return '格式无法解析' + (e && e.message ? '（' + e.message + '）' : ''); }
+  if (!pos || !pos.board) return '格式无法解析';
+  var wk = 0, bk = 0, wp = 0, bp = 0, wTot = 0, bTot = 0, wkSq = -1, bkSq = -1;
+  for (var i = 0; i < 64; i++) {
+    var p = pos.board[i];
+    if (!p) continue;
+    var t = p & 7, black = IS_BLACK(p);
+    if (black) { bTot++; if (t === 6) { bk++; bkSq = i; } else if (t === 1) bp++; }
+    else { wTot++; if (t === 6) { wk++; wkSq = i; } else if (t === 1) wp++; }
+  }
+  if (wk !== 1 || bk !== 1) return '双方必须各恰有一个王（当前白王×' + wk + '，黑王×' + bk + '）';
+  if (wp > 8 || bp > 8) return '兵超过 8 个（白 ' + wp + '，黑 ' + bp + '）';
+  if (wTot > 16 || bTot > 16) return '一方棋子超过 16 个（白 ' + wTot + '，黑 ' + bTot + '）';
+  for (var ff = 0; ff < 8; ff++) {
+    var p1 = pos.board[ff], p8 = pos.board[56 + ff];
+    if (p1 && (p1 & 7) === 1) return '兵不能放在第 1/8 横排';
+    if (p8 && (p8 & 7) === 1) return '兵不能放在第 1/8 横排';
+  }
+  if (Math.abs((wkSq & 7) - (bkSq & 7)) <= 1 && Math.abs((wkSq >> 3) - (bkSq >> 3)) <= 1) {
+    return '两王不能相邻';
+  }
+  // 非行棋方被将 = 非法局面（对方王可以被直接吃掉）
+  if (pos.inCheckOf(pos.turn !== 'b')) return '非行棋方正在被将军（非法局面）';
+  return '';
+}
+
 function saveSettings() {
   var raw = JSON.stringify(App.settings);
   try {
@@ -407,7 +453,7 @@ function updateBoardBadge() {
   if (App.view !== 'board') return;
   var n = (App.navIdx != null) ? App.navIdx : (App.game ? App.game.ucis.length : 0);
   var meta = (App.gameMeta && n > 0) ? App.gameMeta[n - 1] : null;
-  if (meta && meta.cls && meta.cls !== 'unknown' && meta.uci) {
+  if (meta && meta.cls && meta.cls !== 'unknown' && meta.cls !== 'none' && meta.uci) {
     UI.setBoardBadge(nameToSq(meta.uci.slice(2, 4)), meta.cls);
   } else {
     UI.setBoardBadge(null);
@@ -490,9 +536,13 @@ function startReview(gameData, depth) {
 
   var cache = {};
   if (typeof BookOnline !== 'undefined') BookOnline.enabled = App.settings.onlineBook !== 0;
+  var mode = App.settings.reviewMode || 'std_all';
   REVIEW.runReview(gameData, {
     depth: depth || App.settings.reviewDepth,
     cache: cache,
+    // v1.2.3：分段深度（seg）与只评价关键类（key）
+    segmented: mode.indexOf('seg') === 0,
+    onlyKey: mode.indexOf('key') >= 0,
     onProgress: function (done, total) {
       bar.style.width = Math.round(done / total * 100) + '%';
       txt.textContent = '分析中 ' + done + ' / ' + total + ' 个局面（深度 ' + (depth || App.settings.reviewDepth) + '）';
@@ -596,7 +646,7 @@ function renderReviewPosition() {
     var prevUci = r.ucis[App.reviewIdx - 1];
     last = { from: nameToSq(prevUci.slice(0, 2)), to: nameToSq(prevUci.slice(2, 4)) };
     var pm = r.moves[App.reviewIdx - 1];
-    if (pm && pm.cls && pm.cls !== 'unknown') {
+    if (pm && pm.cls && pm.cls !== 'unknown' && pm.cls !== 'none') {
       badge = { sq: nameToSq(prevUci.slice(2, 4)), cls: pm.cls };
     }
   }
@@ -715,7 +765,7 @@ function syncSettingsView() {
   // v1.1.2：版本号最先同步（即使后续步骤异常也显示正确版本）
   try {
     var ver0 = document.getElementById('setVersion');
-    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.2（浏览器测试）';
+    if (ver0) ver0.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.3（浏览器测试）';
   } catch (e) {}
   function setVal(id, v) {
     try { var e = document.getElementById(id); if (e) e.value = String(v); } catch (e2) {}
@@ -724,12 +774,13 @@ function syncSettingsView() {
   setVal('setOnlineBook', s.onlineBook === 0 ? '0' : '1');
   setVal('setLiveDepth', s.liveDepth);
   setVal('setReviewDepth', s.reviewDepth);
+  setVal('setReviewMode', s.reviewMode || 'std_all');
   setVal('setHash', s.hash);
   setVal('setPiece', s.pieceSet || 'default');
   setVal('setBoardTheme', s.boardTheme || 'default');
   try {
     var ver = document.getElementById('setVersion');
-    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.2（浏览器测试）';
+    if (ver) ver.textContent = window.Android ? ('v' + window.Android.appVersion()) : 'v1.2.3（浏览器测试）';
   } catch (e) {}
   renderModelsList();
   try { if (window.THEME && THEME.renderCustomPreviews) THEME.renderCustomPreviews(); } catch (e) {}
@@ -779,6 +830,15 @@ function bindSettingsEvents() {
   if (ld) ld.addEventListener('change', function () { App.settings.liveDepth = +this.value; saveSettings(); });
   var rd = get('setReviewDepth');
   if (rd) rd.addEventListener('change', function () { App.settings.reviewDepth = +this.value; saveSettings(); });
+  var rm = get('setReviewMode');
+  if (rm) rm.addEventListener('change', function () {
+    var v = ['std_all', 'std_key', 'seg_all', 'seg_key'].indexOf(this.value) >= 0 ? this.value : 'std_all';
+    App.settings.reviewMode = v;
+    saveSettings();
+    var name = { std_all: '全深度 · 全部评价', std_key: '全深度 · 只评价关键类',
+      seg_all: '分段深度 · 全部评价（更快）', seg_key: '分段深度 · 只评价关键类（最快）' }[v];
+    UI.toast('已切换为「' + name + '」，下次复盘生效', true);
+  });
   var hs = get('setHash');
   if (hs) hs.addEventListener('change', function () {
     App.settings.hash = +this.value; saveSettings();
@@ -1119,6 +1179,12 @@ function bindEvents() {
     $('fenInput').value = App.pos ? App.pos.fen() : START_FEN;
     UI.showDialog('dlgFen');
   });
+  // v1.2.3：拖动摆子导入局面（不用手打 FEN）
+  var btnFenEd = $('btnFenEditor');
+  if (btnFenEd) btnFenEd.addEventListener('click', function () {
+    if (window.BOARD_EDITOR) BOARD_EDITOR.open();
+    else UI.toast('棋盘编辑器未加载', false);
+  });
   var openPgn = function () { UI.showDialog('dlgPgn'); };
   $('btnImportPgn').addEventListener('click', openPgn);
   var btnPgn2 = $('btnImportPgn2');
@@ -1177,9 +1243,11 @@ function bindEvents() {
   // FEN 对话框
   $('btnFenLoad').addEventListener('click', function () {
     var f = $('fenInput').value.trim();
+    // v1.2.3：导入前做完整合法性校验，非法局面不再送引擎（引擎遇非法局面会异常退出）
+    var err = checkFenImport(f);
+    if (err) { UI.toast('FEN 无效：' + err, false); return; }
     try {
       var pos = new Position(f);
-      if (pos.kingSq(false) < 0 || pos.kingSq(true) < 0) throw new Error('缺少王');
       newGame(pos.fen());
       UI.hideDialog('dlgFen');
       UI.toast('局面已载入');
@@ -1417,24 +1485,24 @@ function runSelfTests() {
     var c = REVIEW.classifyMove([a, b], 0, '', null);
     return c.cls === 'brilliant' && c.sac >= 4;
   });
-  // 弃子口径（v1.0.3 双方子力差）：等价交换 / 以小换大不算弃子；以大换小才算
+  // 弃子口径（v1.2.3 静态交换 SEE-lite）：等价交换 / 以小换大不算弃子；以大换小才算
   T('sacrifice: equal trade is NOT a sac', function () {
-    var a = REVIEW.makeNode('3nk3/1r6/8/8/8/8/8/1R1K4 w - - 0 1', 'w', 30);
-    var b = REVIEW.makeNode('3nk3/1R6/8/8/8/8/8/3K4 b - - 0 1', 'b', 30);
-    b.pv1 = ['d8b7']; // 马(d8)吃回车(b7)：车换车，等价交换
-    return REVIEW.sacrificeValue(a, b, false) === 0;
+  var a = REVIEW.makeNode('3nk3/1r6/8/8/8/8/8/1R1K4 w - - 0 1', 'w', 30);
+  var b = REVIEW.makeNode('3nk3/1R6/8/8/8/8/8/3K4 b - - 0 1', 'b', 30);
+  b.playedUci = 'b2b7'; // 车吃车，黑马可吃回：等价交换不算弃子
+  return REVIEW.sacrificeValue(a, b, false) === 0;
   });
   T('sacrifice: small-for-big is NOT a sac', function () {
-    var a = REVIEW.makeNode('3nk3/1r6/8/2N5/8/8/8/4K3 w - - 0 1', 'w', 30);
-    var b = REVIEW.makeNode('3nk3/1N6/8/8/8/8/8/4K3 b - - 0 1', 'b', 30);
-    b.pv1 = ['d8b7']; // 马吃回马：马换车，以小换大
-    return REVIEW.sacrificeValue(a, b, false) === 0;
+  var a = REVIEW.makeNode('3nk3/1r6/8/2N5/8/8/8/4K3 w - - 0 1', 'w', 30);
+  var b = REVIEW.makeNode('3nk3/1N6/8/8/8/8/8/4K3 b - - 0 1', 'b', 30);
+  b.playedUci = 'c5b7'; // 马吃车、马换马：以小换大不算弃子
+  return REVIEW.sacrificeValue(a, b, false) === 0;
   });
   T('sacrifice: real bishop-for-pawn sac = 2', function () {
-    var a = REVIEW.makeNode('7k/7p/8/8/8/8/8/1B1K4 w - - 0 1', 'w', 30);
-    var b = REVIEW.makeNode('7k/7B/8/8/8/8/8/3K4 b - - 0 1', 'b', 30);
-    b.pv1 = ['h8h7']; // 王吃回象：象换兵，真弃子
-    return REVIEW.sacrificeValue(a, b, false) === 2;
+  var a = REVIEW.makeNode('7k/7p/8/8/8/8/8/1B1K4 w - - 0 1', 'w', 30);
+  var b = REVIEW.makeNode('7k/7B/8/8/8/8/8/3K4 b - - 0 1', 'b', 30);
+  b.playedUci = 'b2h7'; // 象吃兵、王吃回象：象换兵，真弃子
+  return REVIEW.sacrificeValue(a, b, false) === 2;
   });
   T('settings & board nav static DOM', function () {
     return !!(document.getElementById('setLive') && document.getElementById('setOnlineBook') &&

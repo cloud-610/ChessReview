@@ -219,6 +219,13 @@
           <option value="20">20（极深·耗时长）</option><option value="22">22（极深·耗时长）</option>
           <option value="24">24（极深·耗时长）</option>
         </select></div>
+        <div class="set-row"><label>复盘模式</label><select id="setReviewMode">
+          <option value="std_all">全深度 · 全部评价（默认）</option>
+          <option value="std_key">全深度 · 只评价关键类</option>
+          <option value="seg_all">分段深度 · 全部评价（更快）</option>
+          <option value="seg_key">分段深度 · 只评价关键类（最快）</option>
+        </select></div>
+        <div class="set-note"><b>分段深度</b>：开局段（前 10 回合）用浅分析、中残局用「复盘深度」，速度更快，评价口径不变。<b>只评价关键类</b>：仅标注妙手、好棋、软招、错招、失误、败招、刁钻这 7 类，其余着法不评价、不计入准确率（引擎仍分析每个局面）。默认 = 原本的深度与完全评价。</div>
         <div class="set-row"><label>置换表内存</label><select id="setHash">
           <option value="64">64 MB</option><option value="128">128 MB</option>
           <option value="256">256 MB</option><option value="512">512 MB</option>
@@ -232,7 +239,7 @@
       </div>
       <div class="set-card">
         <div class="sec-title">应用更新</div>
-        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.2.2</span></div>
+        <div class="set-row"><label>当前版本</label><span id="setVersion">v1.2.3</span></div>
         <div class="set-note">检查源：GitHub Releases（cloud-610/ChessReview，仅正式版，自动跳过预发布与草稿）。</div>
         <button class="btn small" id="btnUpdateCheck">检查更新</button>
         <div id="updateResult" class="set-note"></div>
@@ -272,8 +279,35 @@
     <div class="dlg-title">FEN 局面</div>
     <input id="fenInput" type="text" spellcheck="false">
     <div class="dlg-actions">
+      <button id="btnFenEditor" class="btn small">拖动摆子</button>
       <button data-close="dlgFen" class="btn small">取消</button>
       <button id="btnFenLoad" class="btn primary">载入局面</button>
+    </div>
+  </div>
+</div>
+
+<div id="dlgEditor" class="dlg">
+  <div class="dlg-card">
+    <div class="dlg-title">拖动摆子导入局面</div>
+    <div id="edGrid"></div>
+    <div id="edPalette"></div>
+    <div class="dlg-row"><label>行棋方</label><select id="edTurn">
+      <option value="w">白方走</option>
+      <option value="b">黑方走</option>
+    </select></div>
+    <div class="dlg-row"><label>易位权</label>
+      <label class="ed-cast"><input type="checkbox" id="edCastK"> 白 K</label>
+      <label class="ed-cast"><input type="checkbox" id="edCastQ"> 白 Q</label>
+      <label class="ed-cast"><input type="checkbox" id="edCastk"> 黑 k</label>
+      <label class="ed-cast"><input type="checkbox" id="edCastq"> 黑 q</label>
+    </div>
+    <div class="dlg-note">点选棋子后点格子放置；按住棋盘上的棋子可拖动，拖出棋盘即删除；橡皮擦点格子清空。</div>
+    <div class="dlg-note">FEN：<span id="edFenPreview"></span></div>
+    <div class="dlg-note" id="edStatus"></div>
+    <div class="dlg-actions">
+      <button id="edBtnCurrent" class="btn small">取当前局面</button>
+      <button data-close="dlgEditor" class="btn small">取消</button>
+      <button id="edBtnLoad" class="btn primary">载入到棋盘</button>
     </div>
   </div>
 </div>
@@ -339,5 +373,6 @@
 <script src="main.js"></script>
 <script src="cloud-games.js"></script>
 <script src="theme.js"></script>
+<script src="board-editor.js"></script>
 </body>
 </html>

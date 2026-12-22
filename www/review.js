@@ -15,6 +15,9 @@ var REVIEW = {};
 
   var K = 0.00368208;
 
+  /* v1.2.3：「只评价关键类」模式保留的类别（其余一律标记为 none） */
+  var ONLY_KEY = ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder', 'tricky'];
+
   /* ---- 胜率公式 ---- */
   function winPctFromCp(cp) {
     if (cp > 10000) cp = 10000;
@@ -33,6 +36,19 @@ var REVIEW = {};
     if (mateW !== null && mateW !== undefined) return mateW > 0 ? 100 : 0;
     if (cpW === null || cpW === undefined) return null;
     return winPctFromCp(cpW);
+  }
+
+  /* 某节点第 n 路主线（1 / 2）对应的白方胜率；无数据返回 null */
+  function lineWinWhite(node, n) {
+    if (!node) return null;
+    var mate = (n === 2) ? node.mate2 : node.mate1;
+    var cp = (n === 2) ? node.cp2 : node.cp1;
+    if (mate !== null && mate !== undefined) {
+      var mw = node.turn === 'w' ? mate : -mate;
+      return mw > 0 ? 100 : 0;
+    }
+    if (cp === null || cp === undefined) return null;
+    return winPctFromCp(node.turn === 'w' ? cp : -cp);
   }
 
   function evalStr(node) {
@@ -84,24 +100,50 @@ var REVIEW = {};
     }
   }
 
-  /* ---- 弃子检测（妙手）：双方子力差口径（v1.0.3 重写） ----
-   * 走子后沿引擎主线推演对方的最佳应手，比较前后「我方-对方」子力差：
-   *   等价交换（车换车）：差值不变 → 不算弃子；
-   *   以小换大（马换车）：差值上升 → 不算弃子；
-   *   真弃子（象换兵 / 后换马等有目的地以大换小）：差值下降 → 弃子。 */
+  /* ---- 弃子检测（妙手）v1.2.3 改用静态交换近似（SEE-lite）----
+   * 旧法沿引擎 PV 推演一手再比子力差：对方最佳应手常常不是吃子，漏判误判都多。
+   * 新口径（与 chess.com 社区逆向口径一致，判定“刚落的子能否被廉价吃掉”）：
+   *   我方所得 = 这步吃掉的子（before 上 to 格）
+   *   我方所失 = 刚落的子被对方吃掉 - 我方能否回吃对方攻击子
+   *   弃子量 = 所失 - 所得；遍历对方所有能吃到 to 的攻击子，取对我最不利的一条。
+   *   等价交换（车换车）≈0；以小换大为负 → 都不算弃子；白送子/半送子按净损计入。 */
   function sacrificeValue(nodeBefore, nodeAfter, moverBlack) {
     try {
-      var posB = new Position(nodeBefore.fen);
-      var bal0 = materialOf(posB, moverBlack) - materialOf(posB, !moverBlack);
-      var pos = new Position(nodeAfter.fen);
-      var pv = nodeAfter.pv1 || [];
-      if (pv.length) {
-        var mv = uciToMove(pos, pv[0]);
-        if (mv) pos.make(mv);
+      var after = new Position(nodeAfter.fen);
+      var before = new Position(nodeBefore.fen);
+      var uci = nodeAfter.playedUci || '';
+      if (uci.length < 4) return 0;
+      var to = nameToSq(uci.slice(2, 4));
+      var victim = after.board[to];
+      if (!victim) return 0;
+      var victimVal = PIECE_VAL[victim & 7];
+      if (!victimVal) return 0;                 // 王/异常不参与
+      var gain = PIECE_VAL[before.board[to] & 7] || 0; // 本手吃到的子
+      var worst = 0;
+      var oppMoves = after.genMoves(true);       // after 轮到对方
+      for (var i = 0; i < oppMoves.length; i++) {
+        var m = oppMoves[i];
+        if (m.to !== to || m.promo || m.ep) continue;
+        var attacker = after.board[m.from];
+        if (!attacker || IS_BLACK(attacker) === IS_BLACK(victim)) continue;
+        var attVal = PIECE_VAL[attacker & 7];
+        // 对方吃子后的局面：我方能否回吃到 to
+        var recapVal = 0;
+        try {
+          var p2 = new Position(after.fen());
+          var opp = p2.genMoves(true).filter(function (x) {
+            return x.from === m.from && x.to === m.to && !x.promo && !x.ep;
+          })[0];
+          if (opp) {
+            p2.make(opp);
+            var recaps = p2.genMoves(true).filter(function (x) { return x.to === to && !x.promo; });
+            if (recaps.length) recapVal = attVal;  // 回吃掉对方攻击子
+          }
+        } catch (e) { /* 回吃推演失败按不能回吃算 */ }
+        var loss = victimVal - recapVal - gain;
+        if (loss > worst) worst = loss;
       }
-      var bal1 = materialOf(pos, moverBlack) - materialOf(pos, !moverBlack);
-      var sac = bal0 - bal1;
-      return sac >= 1.5 ? sac : 0;
+      return worst >= 1 ? worst : 0;
     } catch (e) {
       return 0;
     }
@@ -176,7 +218,16 @@ var REVIEW = {};
     if (isBest) {
       sacVal = sacrificeValue(before, after, moverBlack);
       var onlyGood = spread !== null && spread >= 12;
-      brilliant = sacVal >= 1.5 && (onlyGood || winA >= 55 || (before.mate1 !== null && before.mate1 > 0));
+      brilliant = sacVal >= 1 && (onlyGood || winA >= 55 || (before.mate1 !== null && before.mate1 > 0));
+    }
+
+    // 刁钻（v1.2.3）：自己不是最强，但走后对手只剩一条好应法
+    //   用 after 节点的 MultiPV 双路数据：对手最佳与次佳的胜率差 ≥15% 视为“陷阱”
+    var tricky = false, trickyGap = null;
+    if (!isBest && loss >= 2 && loss < 10 && after.analyzed && !after.terminal) {
+      var tw1 = lineWinWhite(after, 1), tw2 = lineWinWhite(after, 2);
+      if (tw1 !== null && tw2 !== null) trickyGap = Math.abs(tw1 - tw2);
+      tricky = trickyGap !== null && trickyGap >= 15;
     }
 
     var cls;
@@ -185,6 +236,7 @@ var REVIEW = {};
     else if (missed) cls = 'miss';
     else if (loss >= 20) cls = 'blunder';
     else if (loss >= 10) cls = 'mistake';
+    else if (tricky) cls = 'tricky';
     else if (loss >= 5) cls = 'inaccuracy';
     else if (brilliant) cls = 'brilliant';
     else if (isBest && spread !== null && spread >= 12) cls = 'great';
@@ -194,7 +246,7 @@ var REVIEW = {};
 
     return {
       cls: cls, loss: loss, winB: winB, winA: winA, spread: spread,
-      isBest: isBest, sac: sacVal, bookName: bookName,
+      isBest: isBest, sac: sacVal, bookName: bookName, trickyGap: trickyGap,
       bestUci: before.best1 || null
     };
   }
@@ -209,9 +261,11 @@ var REVIEW = {};
     book: { label: '谱着', icon: 'book', color: '#9C6B3F' },
     inaccuracy: { label: '软招', icon: '?!', color: '#E6A923' },
     mistake: { label: '错招', icon: '?', color: '#E58A2A' },
+    tricky: { label: '刁钻', icon: '!?', color: '#A77BC4' },
     miss: { label: '失误', icon: 'miss', color: '#E069A8' },
     blunder: { label: '败招', icon: '??', color: '#D3453B' },
     forced: { label: '被强迫', icon: 'forced', color: '#7FA650' },
+    none: { label: '不评价', icon: '', color: '#8A8A8A' },
     unknown: { label: '—', icon: '', color: '#888' }
   };
 
@@ -231,6 +285,8 @@ var REVIEW = {};
       case 'good': t = '合理的着法。'; break;
       case 'inaccuracy': t = '软招 ?! 胜率 ' + fmtPct(m.winB) + ' → ' + fmtPct(m.winA) + (bestSan ? '，更好的是 ' + bestSan : '') + '。'; break;
       case 'mistake': t = '错招 ? 胜率 ' + fmtPct(m.winB) + ' → ' + fmtPct(m.winA) + (bestSan ? '，更好的是 ' + bestSan : '') + '。'; break;
+      case 'tricky': t = '刁钻 !? 不是最强着，但走后对手只剩一条好应法（次佳要差 ' + Math.round(m.trickyGap || 0) + '% 胜率），很容易失足' + (bestSan ? '；引擎首选为 ' + bestSan : '') + '。'; break;
+      case 'none': t = ''; break;
       case 'miss': t = '失误（漏杀）！错失了取胜机会' + (bestSan ? '，' + bestSan + ' 可锁定胜局' : '') + '。'; break;
       case 'blunder': t = '败招 ?? 胜率 ' + fmtPct(m.winB) + ' → ' + fmtPct(m.winA) + (bestSan ? '，更好的是 ' + bestSan : '') + '。'; break;
       default: t = '（未分析）';
@@ -246,6 +302,7 @@ var REVIEW = {};
       var isBlackMove = (i % 2 === 1);
       if (isBlackMove !== !!black) continue;
       if (m.cls === 'forced') continue; // 被强迫不计入
+      if (m.cls === 'none') continue;   // 只评价关键类模式下未评价的着法不计入
       sum += m.loss;
       n++;
     }
@@ -285,6 +342,9 @@ var REVIEW = {};
       var movesMeta = [];
       var idx = 0;
       var total = nodes.length;
+      // 分段深度（v1.2.3）：前 20 半回合（10 回合）属于开局段，用浅深度，速度更快
+      var segOpen = typeof opts.segmented === 'boolean' ? opts.segmented : false;
+      var SEG_OPEN_PLIES = 20, SEG_OPEN_DEPTH = 12;
 
       function step() {
         if (opts.cancel && opts.cancel()) {
@@ -309,7 +369,9 @@ var REVIEW = {};
         var bookPromise = (typeof BookOnline !== 'undefined' && BookOnline.enabled &&
           idx < BookOnline.MAX_PLY && node.legalCount > 0)
           ? BookOnline.get(node.fen) : Promise.resolve(null);
-        Engine.analyze(node.fen, { depth: depth }).then(function (res) {
+        // 分段深度：开局段用 min(SEG_OPEN_DEPTH, depth)，中残局用用户深度
+        var nodeDepth = (segOpen && idx < SEG_OPEN_PLIES) ? Math.min(SEG_OPEN_DEPTH, depth) : depth;
+        Engine.analyze(node.fen, { depth: nodeDepth }).then(function (res) {
           return bookPromise.then(function (bo) {
             if (opts.cancel && opts.cancel()) { finish(false); return; }
             fillNode(node, res);
@@ -334,11 +396,13 @@ var REVIEW = {};
         if (k >= 1 && nodes[k - 1].analyzed && nodes[k].analyzed) {
           var mvIdx = k - 1;
           var c = classifyMove(nodes, mvIdx, nodes[k].prefix, sans.slice(0, k));
+          // v1.2.3：只评价关键类模式——不在列表内的着法标记为“不评价”
+          if (opts.onlyKey && ONLY_KEY.indexOf(c.cls) < 0) c.cls = 'none';
           var meta = {
             uci: nodes[k].playedUci, san: nodes[k].playedSan,
             cls: c.cls, loss: c.loss, winB: c.winB, winA: c.winA,
             spread: c.spread, sac: c.sac || 0, bookName: c.bookName,
-            bestUci: c.bestUci, bestSan: null
+            trickyGap: c.trickyGap, bestUci: c.bestUci, bestSan: null
           };
           // 最佳着法 SAN
           if (c.bestUci) {
@@ -373,7 +437,7 @@ var REVIEW = {};
         }
         var counts = {};
         var order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book',
-          'inaccuracy', 'mistake', 'miss', 'blunder', 'forced'];
+          'inaccuracy', 'mistake', 'tricky', 'miss', 'blunder', 'forced'];
         for (var q = 0; q < order.length; q++) counts[order[q]] = 0;
         for (j = 0; j < movesMeta.length; j++) {
           if (counts[movesMeta[j].cls] !== undefined) counts[movesMeta[j].cls]++;
@@ -409,7 +473,7 @@ var REVIEW = {};
   }
 
   /* ---- 导出带评注的 PGN ---- */
-  var NAG_OF = { brilliant: '$3', great: '$1', inaccuracy: '$6', mistake: '$2', blunder: '$4' };
+    var NAG_OF = { brilliant: '$3', great: '$1', inaccuracy: '$6', mistake: '$2', blunder: '$4', tricky: '$5' };
 
   function exportPgn(review) {
     var entries = review.moves.map(function (m) {
@@ -435,6 +499,7 @@ var REVIEW = {};
   REVIEW.moveComment = moveComment;
   REVIEW.exportPgn = exportPgn;
   REVIEW.CLS_INFO = CLS_INFO;
+  REVIEW.ONLY_KEY = ONLY_KEY;
 })();
 
 if (typeof window !== 'undefined') window.REVIEW = REVIEW;

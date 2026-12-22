@@ -38,6 +38,11 @@ var Engine = {
     window.Bridge.engineDied = function (code) {
       self.ready = false;
       if (typeof UI !== 'undefined' && UI.onEngineDied) UI.onEngineDied(code);
+      // v1.2.3：意外退出后自动拉起（原生 startEngine 幂等：引擎活着直接返回 true），
+      // 之前引擎一死复盘/评价就永久卡死，只能重启应用
+      setTimeout(function () {
+        try { if (!self.ready && !self._mockMode) self.start(); } catch (e) {}
+      }, 400);
     };
     this._mockMode = !window.Android;
     if (this._mockMode) this._initMock();

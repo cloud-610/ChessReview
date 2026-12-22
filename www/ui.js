@@ -75,9 +75,10 @@ var UI = {
   })(),
 
   badgeHtml: function (cls) {
+    if (cls === 'none') return '';
     var info = REVIEW.CLS_INFO[cls] || REVIEW.CLS_INFO.unknown;
     var icon;
-    if (['!!', '!', '?!', '?', '??'].indexOf(info.icon) >= 0) {
+    if (['!!', '!', '?!', '!?', '?', '??'].indexOf(info.icon) >= 0) {
       icon = info.icon;
     } else if (UI.BADGE_ICON[info.icon]) {
       icon = UI.BADGE_ICON[info.icon];
@@ -502,7 +503,7 @@ var UI = {
         if (j >= moves.length) { row.appendChild(document.createElement('span')); return; }
         var cell = document.createElement('button');
         cell.className = 'mv' + (j === currentIdx ? ' cur' : '');
-        var badge = moves[j].cls && moves[j].cls !== 'unknown' ? self.badgeHtml(moves[j].cls) : '';
+        var badge = moves[j].cls && moves[j].cls !== 'unknown' && moves[j].cls !== 'none' ? self.badgeHtml(moves[j].cls) : '';
         cell.innerHTML = moves[j].san + badge;
         cell.addEventListener('click', function () { onPick(j); });
         row.appendChild(cell);
@@ -570,7 +571,7 @@ var UI = {
     var self = this;
     var counts = review.counts;
     var order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book',
-      'inaccuracy', 'mistake', 'miss', 'blunder', 'forced'];
+      'inaccuracy', 'mistake', 'tricky', 'miss', 'blunder', 'forced'];
     var html = '';
     html += '<div class="acc-cards">';
     html += '<div class="acc-card"><div class="acc-name">白方 ' + esc(review.headers.White || '白方') + '</div><div class="acc-val">' +
@@ -619,6 +620,10 @@ var UI = {
       return;
     }
     var m = review.moves[idx - 1];
+    if (m.cls === 'none') {
+      container.innerHTML = '<div class="comment init">此着不在当前评价范围（设置里选择了「只评价关键类」）。</div>';
+      return;
+    }
     var info = REVIEW.CLS_INFO[m.cls] || REVIEW.CLS_INFO.unknown;
     var bestLine = '';
     if (m.bestUci && review.nodes[idx - 1]) {
